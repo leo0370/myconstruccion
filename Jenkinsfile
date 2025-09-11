@@ -1,16 +1,15 @@
 pipeline {
   agent any
   tools {
-    jdk 'JDK21'      // o 'JDK17' si así nombraste tu JDK en Global Tool Configuration
+    jdk 'JDK21'        
     maven 'M3'
   }
-  options {
-    buildDiscarder(logRotator(numToKeepStr: '10'))
+  environment {
+    ARTIFACTORY_CRED = 'artifactory-creds'
   }
   stages {
     stage('Checkout') {
       steps {
-        // Si tu repo es privado, añade: credentialsId: 'github-creds'
         git branch: 'master', url: 'https://github.com/leo0370/myconstruccion.git'
       }
     }
@@ -19,9 +18,27 @@ pipeline {
         bat 'mvn -B -DskipTests clean package'
       }
     }
-    stage('Archive WAR') {
+    stage('Archive') {
       steps {
         archiveArtifacts artifacts: 'target/*.war', fingerprint: true
+      }
+    }
+    stage('Publish to Artifactory') {
+      steps {
+        script {
+          def server = Artifactory.server('artifactory-server')
+          def uploadSpec = """{
+            "files": [{
+              "pattern": "target/*.war",
+              "target": "libs-release-local/myconstruccion-login/"
+            }]
+          }"""
+          withCredentials([usernamePassword(credentialsId: ARTIFACTORY_CRED,
+                                           usernameVariable: 'ART_USER', passwordVariable: 'ART_PASS')]) {
+            server.credentialsId = ARTIFACTORY_CRED
+            server.upload spec: uploadSpec
+          }
+        }
       }
     }
   }
